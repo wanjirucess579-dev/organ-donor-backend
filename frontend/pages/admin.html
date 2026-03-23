@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>LifeLink | Admin Dashboard</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;700&family=Playfair+Display:wght@600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="../assets/css/style.css" />
+</head>
+<body>
+  <div class="dashboard-page">
+    <nav class="top-nav">
+      <h1 class="logo">LifeLink</h1>
+      <div class="right">
+        <span id="welcomeName"></span>
+        <button class="btn btn-outline" id="logoutBtn">Logout</button>
+      </div>
+    </nav>
+
+    <div class="layout">
+      <aside class="sidebar">
+        <h3>Admin Menu</h3>
+        <button class="nav-item active" data-target="overview">Overview</button>
+        <button class="nav-item" data-target="all-donors">All Donors</button>
+        <button class="nav-item" data-target="organ-requests">Organ Requests</button>
+      </aside>
+
+      <main class="content">
+        <section id="overview" class="section active">
+          <h2>Overview</h2>
+          <div class="stat-grid">
+            <article class="stat-card"><span>Total Donors</span><strong id="totalDonors">0</strong></article>
+            <article class="stat-card"><span>Total Requests</span><strong id="totalRequests">0</strong></article>
+            <article class="stat-card"><span>Pending Requests</span><strong id="pendingRequests">0</strong></article>
+            <article class="stat-card"><span>Matched</span><strong id="matchedRequests">0</strong></article>
+          </div>
+
+          <div class="mini-tables">
+            <article class="panel">
+              <h3>Recent Donors</h3>
+              <div class="table-wrap">
+                <table class="table">
+                  <thead><tr><th>Name</th><th>Blood Type</th><th>Status</th></tr></thead>
+                  <tbody id="recentDonorsBody"></tbody>
+                </table>
+              </div>
+            </article>
+            <article class="panel">
+              <h3>Recent Requests</h3>
+              <div class="table-wrap">
+                <table class="table">
+                  <thead><tr><th>Hospital</th><th>Organ</th><th>Status</th></tr></thead>
+                  <tbody id="recentRequestsBody"></tbody>
+                </table>
+              </div>
+            </article>
+          </div>
+        </section>
+
+        <section id="all-donors" class="section">
+          <h2>All Donors</h2>
+          <article class="panel">
+            <div class="table-wrap">
+              <table class="table">
+                <thead>
+                  <tr>
+                    <th>Donor Name</th>
+                    <th>Email</th>
+                    <th>Blood Type</th>
+                    <th>Organs</th>
+                    <th>Status</th>
+                  </tr>
+                </thead>
+                <tbody id="allDonorsBody"></tbody>
+              </table>
+            </div>
+          </article>
+        </section>
+
+        <section id="organ-requests" class="section">
+          <h2>Organ Requests</h2>
+          <article class="panel">
+            <div class="table-wrap">
+              <table class="table">
+                <thead>
+                  <tr>
+                    <th>Hospital</th>
+                    <th>Organ</th>
+                    <th>Blood Type</th>
+                    <th>Urgency</th>
+                    <th>Status</th>
+                    <th>Action</th>
+                  </tr>
+                </thead>
+                <tbody id="allRequestsBody"></tbody>
+              </table>
+            </div>
+          </article>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <div id="statusModal" class="modal-backdrop">
+    <div class="modal">
+      <h3>Update Request Status</h3>
+      <input type="hidden" id="modalRequestId" />
+      <div class="form-group">
+        <label class="label" for="modalStatus">Status</label>
+        <select class="select" id="modalStatus">
+          <option value="pending">pending</option>
+          <option value="matched">matched</option>
+          <option value="fulfilled">fulfilled</option>
+        </select>
+      </div>
+      <div style="display:flex; gap:8px; justify-content:flex-end;">
+        <button class="btn" id="cancelModal">Cancel</button>
+        <button class="btn btn-primary" id="saveModal">Update</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="../assets/js/api.js"></script>
+  <script>
+    const user = requireAuth(["admin"]);
+    if (!user) throw new Error("Unauthorized");
+
+    document.getElementById("welcomeName").textContent = user.name;
+    document.getElementById("logoutBtn").addEventListener("click", logout);
+
+    const navButtons = document.querySelectorAll(".nav-item");
+    const sections = document.querySelectorAll(".section");
+    navButtons.forEach((button) => {
+      button.addEventListener("click", () => {
+        navButtons.forEach((item) => item.classList.remove("active"));
+        button.classList.add("active");
+        sections.forEach((section) => section.classList.remove("active"));
+        document.getElementById(button.dataset.target).classList.add("active");
+      });
+    });
+
+    const badgeClass = (value, type) => {
+      const text = (value || "").toLowerCase();
+      if (type === "urgency") {
+        if (text === "critical" || text === "high") return "danger";
+        if (text === "medium") return "warning";
+        return "info";
+      }
+      if (text === "matched" || text === "fulfilled" || text === "active") return "success";
+      if (text === "pending" || text === "inactive") return "warning";
+      return "info";
+    };
+
+    let donorRows = [];
+    let requestRows = [];
+
+    function renderOverview() {
+      document.getElementById("totalDonors").textContent = donorRows.length;
+      document.getElementById("totalRequests").textContent = requestRows.length;
+      document.getElementById("pendingRequests").textContent = requestRows.filter((r) => (r.status || "").toLowerCase() === "pending").length;
+      document.getElementById("matchedRequests").textContent = requestRows.filter((r) => (r.status || "").toLowerCase() === "matched").length;
+
+      const recentDonorsBody = document.getElementById("recentDonorsBody");
+      recentDonorsBody.innerHTML = "";
+      const donorsSlice = donorRows.slice(0, 5);
+      if (!donorsSlice.length) {
+        recentDonorsBody.innerHTML = '<tr><td colspan="3">No donors found.</td></tr>';
+      } else {
+        donorsSlice.forEach((row) => {
+          const tr = document.createElement("tr");
+          tr.innerHTML = `
+            <td>${row.name || "-"}</td>
+            <td>${row.blood_type || "-"}</td>
+            <td><span class="badge ${badgeClass(row.status, "status")}">${row.status || "inactive"}</span></td>
+          `;
+          recentDonorsBody.appendChild(tr);
+        });
+      }
+
+      const recentRequestsBody = document.getElementById("recentRequestsBody");
+      recentRequestsBody.innerHTML = "";
+      const requestSlice = requestRows.slice(0, 5);
+      if (!requestSlice.length) {
+        recentRequestsBody.innerHTML = '<tr><td colspan="3">No requests found.</td></tr>';
+      } else {
+        requestSlice.forEach((row) => {
+          const tr = document.createElement("tr");
+          tr.innerHTML = `
+            <td>${row.hospital_name || "-"}</td>
+            <td>${row.organ_needed || "-"}</td>
+            <td><span class="badge ${badgeClass(row.status, "status")}">${row.status || "pending"}</span></td>
+          `;
+          recentRequestsBody.appendChild(tr);
+        });
+      }
+    }
+
+    function renderDonors() {
+      const body = document.getElementById("allDonorsBody");
+      body.innerHTML = "";
+      if (!donorRows.length) {
+        body.innerHTML = '<tr><td colspan="5">No donor records available.</td></tr>';
+        return;
+      }
+
+      donorRows.forEach((row) => {
+        const tr = document.createElement("tr");
+        tr.innerHTML = `
+          <td>${row.name || "-"}</td>
+          <td>${row.email || "-"}</td>
+          <td>${row.blood_type || "-"}</td>
+          <td>${row.organs_to_donate || "-"}</td>
+          <td><span class="badge ${badgeClass(row.status, "status")}">${row.status || "inactive"}</span></td>
+        `;
+        body.appendChild(tr);
+      });
+    }
+
+    function renderRequests() {
+      const body = document.getElementById("allRequestsBody");
+      body.innerHTML = "";
+      if (!requestRows.length) {
+        body.innerHTML = '<tr><td colspan="6">No organ requests found.</td></tr>';
+        return;
+      }
+
+      requestRows.forEach((row) => {
+        const tr = document.createElement("tr");
+        tr.innerHTML = `
+          <td>${row.hospital_name || "-"}</td>
+          <td>${row.organ_needed || "-"}</td>
+          <td>${row.blood_type || "-"}</td>
+          <td><span class="badge ${badgeClass(row.urgency, "urgency")}">${row.urgency || "-"}</span></td>
+          <td><span class="badge ${badgeClass(row.status, "status")}">${row.status || "pending"}</span></td>
+          <td><button class="btn btn-primary" data-update-id="${row.id}" data-status="${row.status || "pending"}">Update</button></td>
+        `;
+        body.appendChild(tr);
+      });
+
+      document.querySelectorAll("[data-update-id]").forEach((button) => {
+        button.addEventListener("click", () => {
+          document.getElementById("modalRequestId").value = button.dataset.updateId;
+          document.getElementById("modalStatus").value = (button.dataset.status || "pending").toLowerCase();
+          document.getElementById("statusModal").classList.add("open");
+        });
+      });
+    }
+
+    async function loadData() {
+      try {
+        const [donors, requests] = await Promise.all([
+          apiFetch("/admin/donors"),
+          apiFetch("/admin/requests")
+        ]);
+        donorRows = donors;
+        requestRows = requests;
+        renderOverview();
+        renderDonors();
+        renderRequests();
+      } catch (error) {
+        showToast(error.message || "Failed to load dashboard data", "error");
+      }
+    }
+
+    const modal = document.getElementById("statusModal");
+    document.getElementById("cancelModal").addEventListener("click", () => modal.classList.remove("open"));
+    modal.addEventListener("click", (event) => {
+      if (event.target === modal) modal.classList.remove("open");
+    });
+
+    document.getElementById("saveModal").addEventListener("click", async () => {
+      const id = document.getElementById("modalRequestId").value;
+      const status = document.getElementById("modalStatus").value;
+
+      try {
+        const result = await apiFetch(`/admin/requests/${id}`, {
+          method: "PUT",
+          body: JSON.stringify({ status })
+        });
+        showToast(result.message || "Request updated", "success");
+        modal.classList.remove("open");
+        await loadData();
+      } catch (error) {
+        showToast(error.message || "Update failed", "error");
+      }
+    });
+
+    loadData();
+  </script>
+</body>
+</html>

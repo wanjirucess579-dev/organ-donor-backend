@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>LifeLink | Hospital Dashboard</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;700&family=Playfair+Display:wght@600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="../assets/css/style.css" />
+</head>
+<body>
+  <div class="dashboard-page">
+    <nav class="top-nav">
+      <h1 class="logo">LifeLink</h1>
+      <div class="right">
+        <span id="welcomeName"></span>
+        <button class="btn btn-outline" id="logoutBtn">Logout</button>
+      </div>
+    </nav>
+
+    <div class="layout">
+      <aside class="sidebar">
+        <h3>Hospital Menu</h3>
+        <button class="nav-item active" data-target="overview">Overview</button>
+        <button class="nav-item" data-target="new-request">New Request</button>
+        <button class="nav-item" data-target="my-requests">My Requests</button>
+      </aside>
+
+      <main class="content">
+        <section id="overview" class="section active">
+          <h2>Overview</h2>
+          <div class="stat-grid">
+            <article class="stat-card"><span>Total Requests</span><strong id="totalReq">0</strong></article>
+            <article class="stat-card"><span>Pending</span><strong id="pendingReq">0</strong></article>
+            <article class="stat-card"><span>Matched</span><strong id="matchedReq">0</strong></article>
+            <article class="stat-card"><span>Critical</span><strong id="criticalReq">0</strong></article>
+          </div>
+          <article class="panel">
+            <h3>Recent Requests</h3>
+            <div class="table-wrap">
+              <table class="table">
+                <thead>
+                  <tr>
+                    <th>Organ</th>
+                    <th>Blood Type</th>
+                    <th>Urgency</th>
+                    <th>Status</th>
+                    <th>Date</th>
+                  </tr>
+                </thead>
+                <tbody id="recentBody"></tbody>
+              </table>
+            </div>
+          </article>
+        </section>
+
+        <section id="new-request" class="section">
+          <h2>New Request</h2>
+          <article class="panel">
+            <form id="requestForm">
+              <div class="form-group">
+                <label class="label" for="organ">Organ Needed</label>
+                <select class="select" id="organ" required>
+                  <option value="Heart">Heart</option>
+                  <option value="Kidney">Kidney</option>
+                  <option value="Liver">Liver</option>
+                  <option value="Lung">Lung</option>
+                  <option value="Pancreas">Pancreas</option>
+                  <option value="Cornea">Cornea</option>
+                  <option value="Bone Marrow">Bone Marrow</option>
+                  <option value="Skin">Skin</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label class="label" for="bloodType">Blood Type</label>
+                <select class="select" id="bloodType" required>
+                  <option value="A+">A+</option><option value="A-">A-</option>
+                  <option value="B+">B+</option><option value="B-">B-</option>
+                  <option value="AB+">AB+</option><option value="AB-">AB-</option>
+                  <option value="O+">O+</option><option value="O-">O-</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label class="label" for="urgency">Urgency</label>
+                <select class="select" id="urgency" required>
+                  <option value="low">Low</option>
+                  <option value="medium">Medium</option>
+                  <option value="high">High</option>
+                  <option value="critical">Critical</option>
+                </select>
+              </div>
+              <button class="btn btn-primary" type="submit">Submit Request</button>
+            </form>
+          </article>
+        </section>
+
+        <section id="my-requests" class="section">
+          <h2>My Requests</h2>
+          <article class="panel">
+            <div class="table-wrap">
+              <table class="table">
+                <thead>
+                  <tr>
+                    <th>Organ</th>
+                    <th>Blood Type</th>
+                    <th>Urgency</th>
+                    <th>Status</th>
+                    <th>Date</th>
+                  </tr>
+                </thead>
+                <tbody id="allRequestsBody"></tbody>
+              </table>
+            </div>
+          </article>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <script src="../assets/js/api.js"></script>
+  <script>
+    const user = requireAuth(["hospital"]);
+    if (!user) throw new Error("Unauthorized");
+
+    document.getElementById("welcomeName").textContent = user.name;
+    document.getElementById("logoutBtn").addEventListener("click", logout);
+
+    const navButtons = document.querySelectorAll(".nav-item");
+    const sections = document.querySelectorAll(".section");
+    navButtons.forEach((button) => {
+      button.addEventListener("click", () => {
+        navButtons.forEach((item) => item.classList.remove("active"));
+        button.classList.add("active");
+        sections.forEach((section) => section.classList.remove("active"));
+        document.getElementById(button.dataset.target).classList.add("active");
+      });
+    });
+
+    const badgeClass = (value, type) => {
+      const text = (value || "").toLowerCase();
+      if (type === "urgency") {
+        if (text === "critical" || text === "high") return "danger";
+        if (text === "medium") return "warning";
+        return "info";
+      }
+      if (text === "matched" || text === "fulfilled") return "success";
+      if (text === "pending") return "warning";
+      return "info";
+    };
+
+    const asDate = (row) => {
+      const source = row.created_at || row.createdAt || row.date;
+      return source ? new Date(source).toLocaleDateString() : "-";
+    };
+
+    function renderRows(rows) {
+      const tbodyAll = document.getElementById("allRequestsBody");
+      const tbodyRecent = document.getElementById("recentBody");
+      tbodyAll.innerHTML = "";
+      tbodyRecent.innerHTML = "";
+
+      if (!rows.length) {
+        const empty = '<tr><td colspan="5">No requests submitted yet.</td></tr>';
+        tbodyAll.innerHTML = empty;
+        tbodyRecent.innerHTML = empty;
+        return;
+      }
+
+      rows.forEach((row) => {
+        const tr = document.createElement("tr");
+        tr.innerHTML = `
+          <td>${row.organ_needed || "-"}</td>
+          <td>${row.blood_type || "-"}</td>
+          <td><span class="badge ${badgeClass(row.urgency, "urgency")}">${row.urgency || "-"}</span></td>
+          <td><span class="badge ${badgeClass(row.status, "status")}">${row.status || "-"}</span></td>
+          <td>${asDate(row)}</td>
+        `;
+        tbodyAll.appendChild(tr);
+      });
+
+      rows.slice(0, 5).forEach((row) => {
+        const tr = document.createElement("tr");
+        tr.innerHTML = `
+          <td>${row.organ_needed || "-"}</td>
+          <td>${row.blood_type || "-"}</td>
+          <td><span class="badge ${badgeClass(row.urgency, "urgency")}">${row.urgency || "-"}</span></td>
+          <td><span class="badge ${badgeClass(row.status, "status")}">${row.status || "-"}</span></td>
+          <td>${asDate(row)}</td>
+        `;
+        tbodyRecent.appendChild(tr);
+      });
+    }
+
+    function renderStats(rows) {
+      const total = rows.length;
+      const pending = rows.filter((r) => (r.status || "").toLowerCase() === "pending").length;
+      const matched = rows.filter((r) => (r.status || "").toLowerCase() === "matched").length;
+      const critical = rows.filter((r) => (r.urgency || "").toLowerCase() === "critical").length;
+
+      document.getElementById("totalReq").textContent = total;
+      document.getElementById("pendingReq").textContent = pending;
+      document.getElementById("matchedReq").textContent = matched;
+      document.getElementById("criticalReq").textContent = critical;
+    }
+
+    async function loadRequests() {
+      try {
+        const rows = await apiFetch("/hospital/requests");
+        renderStats(rows);
+        renderRows(rows);
+      } catch (error) {
+        showToast(error.message || "Failed to load requests", "error");
+      }
+    }
+
+    document.getElementById("requestForm").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const payload = {
+        organ_needed: document.getElementById("organ").value,
+        blood_type: document.getElementById("bloodType").value,
+        urgency: document.getElementById("urgency").value
+      };
+
+      try {
+        const result = await apiFetch("/hospital/request", {
+          method: "POST",
+          body: JSON.stringify(payload)
+        });
+        showToast(result.message || "Request submitted", "success");
+        event.target.reset();
+        await loadRequests();
+      } catch (error) {
+        showToast(error.message || "Submission failed", "error");
+      }
+    });
+
+    loadRequests();
+  </script>
+</body>
+</html>
