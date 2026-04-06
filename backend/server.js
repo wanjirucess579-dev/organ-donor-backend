@@ -2,7 +2,6 @@ const express = require('express');
 const cors = require('cors');
 const path = require('path');
 require('dotenv').config({ path: path.join(__dirname, '.env') });
-const { ensureAdminAccount } = require('./controllers/authController');
 
 const app = express();
 const frontendDir = path.join(__dirname, '..', 'frontend');
@@ -61,8 +60,6 @@ app.get('/pages/donor', (req, res) => {
 app.get('/pages/hospital', (req, res) => {
   res.sendFile(path.join(frontendDir, 'pages', 'hospital.html'));
 });
-
-ensureAdminAccount();
 
 const PORT = process.env.PORT || 5000;
 app.listen(PORT, () => console.log(`Server running on port ${PORT}`));
